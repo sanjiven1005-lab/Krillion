@@ -1,41 +1,72 @@
 
-name: Build Krillion APK
+name: Build Krillion Android APK
 
 "on":
   workflow_dispatch:
   push:
     paths:
-      - 'KrillionNativeAndroidProject.zip'
+      - 'Krillion_GitHub_Cloud_Build.zip'
       - '.github/workflows/build-apk.yml'
 
 jobs:
   build:
+    name: Build Krillion APK
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Extract Krillion
-        run: unzip -q KrillionNativeAndroidProject.zip -d source
-
-      - name: Build APK
-        working-directory: source/KrillionNative
+      - name: Extract cloud package
         run: |
-          gradle --version
-          gradle --no-daemon --stacktrace assembleDebug
+          mkdir -p package source
+          unzip -q Krillion_GitHub_Cloud_Build.zip -d package
+
+      - name: Extract Android project
+        run: |
+          PROJECT_ZIP="$(find package -type f -name 'KrillionNativeAndroidProject.zip' -print -quit)"
+
+          if [ -z "$PROJECT_ZIP" ]; then
+            echo "ERROR: Android project ZIP was not found inside the cloud package."
+            find package -maxdepth 4 -type f
+            exit 1
+          fi
+
+          echo "Found Android project: $PROJECT_ZIP"
+          unzip -q "$PROJECT_ZIP" -d source
+
+      - name: Locate and build Android project
+        run: |
+          PROJECT_DIR="$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit | xargs -r dirname)"
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: Gradle settings file not found."
+            find source -maxdepth 5 -type f
+            exit 1
+          fi
+
+          echo "Android project located at: $PROJECT_DIR"
+
+          if [ -f "$PROJECT_DIR/gradlew" ]; then
+            chmod +x "$PROJECT_DIR/gradlew"
+            "$PROJECT_DIR/gradlew" --no-daemon --stacktrace assembleDebug
+          else
+            gradle --no-daemon --stacktrace -p "$PROJECT_DIR" assembleDebug
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Krillion-APK
-          path: source/KrillionNative/app/build/outputs/apk/debug/app-debug.apk
+          name: Krillion-debug-apk
+          path: source/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
